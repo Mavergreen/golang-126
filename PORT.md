@@ -142,6 +142,14 @@ SSL policy is passed as a single `SecPolicyRef` (10.9's SecTrustEvaluate faults 
 every macOS. *Reconsider:* never while invariants 1, 5 and 6 hold; the `loadSystemRoots` half moves to a one-statement
 `root.go` hook (golang-127's 0016) if Go 1.26 ever moves `loadSystemRoots` there, as Go 1.27 did.
 
+### 0017-root-fallback-compiledtrust-hook.patch
+Hook. One guard each in `root.go`'s `initSystemRoots` and `SetFallbackRoots` returns before the
+fallback swap when `compiledTrustOwnsSystemRoots` is true (darwin, ready or broken store). *Why:* a
+program's `SetFallbackRoots` pool, with `GODEBUG=x509usefallbackroots=1` or over an empty store, would
+otherwise replace the store as `SystemCertPool`, and a broken store's error with a usable pool. A
+missing store and other platforms keep upstream's fallback. *Reconsider:* only if upstream moves the
+fallback swap out of `root.go`.
+
 ### 0018-root-test-darwin-keychainunion.patch
 Hook (tests). Upstream tests that assume Apple's verifier is the darwin default skip on darwin: `TestIssue51759`
 (verify_test.go; Apple's error strings) and `TestHybridPool` (hybrid_pool_test.go; AIA-fetched intermediates, which Go's
