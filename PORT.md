@@ -112,10 +112,14 @@ way Go 1.16/1.17 did (invariant 1); Apple's verifier below 10.15 needs the older
 ### 0006-macos-sectrustsettings-trampolines.patch
 Hook. The assembly trampolines for 0005's wrappers. *Why/Reconsider:* as 0005.
 
-### 0010-verify-distrust-veto.patch
-Hook. Drops any built chain containing a keychain-distrusted certificate. *Why:* invariant 2 —
-anchor exclusion alone cannot reject a distrusted intermediate that also chains to a trusted root.
-*Reconsider:* never while invariant 2 holds.
+### 0010-verify-compiledtrust.patch
+Hook. Names `Verify`'s results and calls golang-port's compiled-trust hooks: after the
+`errNotParsed` checks, `compiledTrustBeforeVerify` (a broken store fails everything; a ready store's
+anchors are the roots when the caller gives none), a deferred `compiledTrustAfterVerify` (the deny
+probe: denied beats untrusted), and `compiledTrustFilterDenied` where chains are built (drops every
+chain holding a denied cert or anchor). *Why:* anchors alone cannot reject a denied intermediate
+that also chains to a trusted root, and ca-certs' contract reports denied over untrusted.
+*Reconsider:* never while Go reads ca-certs' compiled trust.
 
 ### 0011-cmd-dist-extlink-darwin-amd64.patch
 Hook. Lets `GO_EXTLINK_ENABLED=darwin/amd64` be baked in at make.bash time. *Why/Reconsider:* 0012.
@@ -128,9 +132,9 @@ with `_clock_gettime` unresolved. golang-port's on-target suite (`tests/on-targe
 pure-Go link check) is the gate. *Reconsider:* never while 10.9 is a target.
 
 ### 0013-root-darwin-loadsystemroots-legacy-sectrust.patch
-Hook (Go 1.26). Darwin's `loadSystemRoots`, which Go 1.26 keeps in `root_darwin.go`, returns upstream's `systemPool`
-marker when `keychainUnionNativeVerifier()` says `GODEBUG=x509usefallbackroots=0` selected Apple's verifier, and otherwise
-serves the keychain union from `keychainUnionLoadSystemRoots()`. It also makes upstream's `systemVerify` work on 10.9: the
+Hook (Go 1.26). Darwin's `loadSystemRoots`, which Go 1.26 keeps in `root_darwin.go`, hands darwin to
+`compiledTrustPlatformRoots()`: a ready store's anchors, a broken store's error, or upstream's `systemPool` marker
+when ca-certs is missing (GOOS=ios is not handled and keeps the marker). It also makes upstream's `systemVerify` work on 10.9: the
 SSL policy is passed as a single `SecPolicyRef` (10.9's SecTrustEvaluate faults on a policies CFArray built by
 `CFArrayCreateMutable`), and below 10.15 evaluation and chain extraction use `SecTrustEvaluate` /
 `SecTrustGetCertificateAtIndex`. *Why:* invariants 1, 5 and 6: the union is the system root store, a program's own
