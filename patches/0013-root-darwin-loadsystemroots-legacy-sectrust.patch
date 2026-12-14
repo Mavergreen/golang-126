@@ -44,8 +44,8 @@ the chain loop adapted from Go 1.24's
  	// using TLS or OCSP for that.
  
 -	if ret, err := macos.SecTrustEvaluateWithError(trustObj); err != nil {
-+	if keychainUnionLegacySecTrust() {
-+		if err := keychainUnionLegacyEvaluate(c, opts, trustObj); err != nil {
++	if legacySecTrust() {
++		if err := legacySecTrustEvaluate(c, opts, trustObj); err != nil {
 +			return nil, err
 +		}
 +	} else if ret, err := macos.SecTrustEvaluateWithError(trustObj); err != nil {
@@ -64,7 +64,7 @@ the chain loop adapted from Go 1.24's
 -	for i := 0; i < macos.CFArrayGetCount(chainRef); i++ {
 -		certRef := macos.CFArrayGetValueAtIndex(chainRef, i)
 -		cert, err := exportCertificate(certRef)
-+	if keychainUnionLegacySecTrust() {
++	if legacySecTrust() {
 +		// Adapted from Go 1.24's loop, for macOS < 10.15 (no SecTrustCopyCertificateChain):
 +		// https://github.com/golang/go/blob/go1.24.13/src/crypto/x509/root_darwin.go
 +		for i := 0; i < macos.SecTrustGetCertificateCount(trustObj); i++ {
