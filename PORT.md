@@ -160,6 +160,27 @@ no `TestSSLCertEnvOverride`, so this patch has nothing to skip there. golang-por
 each with its reason, and fails if any of those three runs on darwin. *Reconsider:* when upstream's tests stop asserting
 upstream's darwin semantics, or a 1.26.x builds those three tests on darwin.
 
+### 0020-tls-compiledtrust.patch
+Hook. Two checks in `handshake_client.go`'s `verifyServerCertificate`, calling
+`crypto/internal/mavergreentrust`. A server certificate x509 cannot parse is checked on its raw bytes
+(`CheckRaw`): if a ready store denies it, the handshake fails `denied` (a `CertificateVerificationError`
+wrapping `ErrDenied`, with no `UnverifiedCertificates`) instead of upstream's parse error. When x509
+verification will not run but a callback that sees the peer's certificates will (`InsecureSkipVerify` with
+`VerifyPeerCertificate` or `VerifyConnection`, or a rejected ECH with `EncryptedClientHelloRejectionVerify`),
+`CheckLeaf` runs before any callback: a broken store fails `store-broken`, a denied leaf `denied`. Plain
+`InsecureSkipVerify` with neither callback is upstream, unchecked. *Why:* x509's veto (0010, overlay) never sees
+bytes it cannot parse, nor a pinned connection that skips `Verify`. x509 callers holding unparseable bytes get
+Go's parse error; the deny reason is reported on crypto/tls's path. Resumption is unchanged (the full handshake
+already checked those certificates). *Reconsider:* when upstream reshapes `verifyServerCertificate`.
+
+### 0021-deps-test-mavergreentrust.patch
+Hook (tests). `go/build`'s `deps_test.go` places `crypto/internal/mavergreentrust` between `crypto/x509/pkix`
+and `crypto/x509`. *Why:* `TestDependencies` fails for any std import its graph does not allow, and the new
+internal package (golang-port overlay) is imported by crypto/x509 and, through 0020, by crypto/tls; its own
+imports (crypto hashes, encoding/hex, encoding/pem, os, path/filepath, sync) sit below that point. crypto/tls
+needs no line of its own: it already sits above crypto/x509. *Reconsider:* when upstream reorders that part of
+the graph, or the package gains an import above it.
+
 ## Not carried here
 
 - **golang-127's 0019 (a darwin/amd64 link defaults to minimum OS 10.9).** Go 1.26's linker writes `LC_BUILD_VERSION`
