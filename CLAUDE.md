@@ -1,12 +1,12 @@
 # mavericks-golang
 
 Cross-builds a **patched Go 1.26 toolchain that installs and runs on Mac OS X 10.9
-(Mavericks)** — with out-of-the-box cgo, keychain∪bundle verified TLS, and a Sparkle
+(Mavericks)** — with out-of-the-box cgo, TLS verified against ca-certs' compiled trust, and a Sparkle
 auto-updater — entirely on modern hardware. No 10.9 build runner anywhere.
 
 **Status:** The Go 1.26 line, the family's first; `golang-127` was forked from it, and since phase 4 of the
 go-lines-on-Linux effort both lines build the same way, through golang-port. Trust semantics: hook patches 0005,
-0006, 0010 and 0013 (Go 1.26's, which also carries darwin's `loadSystemRoots`), and test patch 0018, tracked in `PORT.md`, plus
+0006, 0010 and 0013 (Go 1.26's, which also carries darwin's `loadSystemRoots`), 0017 and 0020, and test patches 0018 and 0021, tracked in `PORT.md`, plus
 golang-port's overlay. Built and proven end to end on real 10.9.5 hardware (`ultimate-hat`), and published to
 GitHub Releases. Ships as `golang-<gover>-native-mavericks.<rev>.pkg` and
 `golang-<gover>-cross-mavericks.<rev>.pkg`, which install `/usr/local/mavergreen/go126` and
@@ -28,24 +28,26 @@ GitHub Releases. Ships as `golang-<gover>-native-mavericks.<rev>.pkg` and
   Linux and on the 10.9 box.
 - `GO_LINE=<line> sh tests/on-target/run.sh` (from the port) — the on-target suite, in the 10.9 guest against
   the installed pkg.
-- `sh tests/trust/smoke-trust.sh` — TLS-trust acceptance (pinned LE endpoints).
+- `GOROOT=<installed go> sh tests/trust/acceptance-onbox.sh` (on a 10.9 box with ca-certs installed) — TLS-trust acceptance against
+  ca-certs' compiled trust; `sh tests/trust/smoke-trust.sh` adds the semi-manual Keychain Access steps (pinned LE endpoints).
 - `.github/workflows/release.yml` — CI build → EdDSA-sign → appcast → Release. Three triggers: push
   to `main` (auto-cuts `<upstream>-mavericks.1` if unreleased), a `*-mavericks.*` tag, or
   `workflow_dispatch local_release=true`. Jobs:
   - `build` (`ubuntu-latest`): install@v1 `products:` installs clang22 and Recaulk at their pins
     (`components/*/version`); `MAVERGREEN_RELEASE=yes` makes `build/port.sh` refuse `GOLANG_PORT_DIR`. It runs
     the repo tests, the port's `cross-vet.sh`, `build-native`, then the port's `tests/trust-static.sh` (the trust
-    checks that need no Mac; the darwin ones are on-target's), `build-cross` and `build-linux-cross`, the compat
+    checks that need no Mac, ca-certs' consumer table at the port's pin included, fetched with `$SHIPYARD_SCRIPTS`; the darwin
+    ones are on-target's), `build-cross` and `build-linux-cross`, the compat
     guard (clang22's `llvm-*` as `LIPO`/`OTOOL`/`NM`), both updaters and both pkgs (a missing updater fails the
     step). The archive smoke installs `go126-cross-<version>-linux-x86_64.tar.gz` with shipyard's
     `install-products.sh`, as install@v1 does, from a `file://` copy of the release, and runs `tests/cross-smoke.sh`. It also collects the two standalone Mac archives package.sh writes beside the pkgs
     (`go126-<version>-macos-x86_64.tar.gz`, `go126-cross-<version>-macos-arm64.tar.gz`), and asserts that
     `release-assets.sh` selects each of the three archives exactly once, so publish's `SHA256SUMS` lists each once. Then sign, appcast and conformance.
   - `on-target` (`ubuntu-latest`, `Mavergreen/mavericks-vm@v1`, PRs too): on a fresh 10.9 guest the native
-    pkg must first refuse without clang22 (and without sdk10-9), with shipyard's exact missing-require sentences. Then Longboat's sdk10-9,
-    clang22 and the pkg go in, the port's `tests/on-target/run.sh` runs, and the port's `tests/standalone-smoke.sh` runs against the
+    pkg must first refuse without clang22 (and without sdk10-9 and ca-certs), with shipyard's exact missing-require sentences.
+    Then Longboat's sdk10-9, clang22, ca-certs (at its CI pin, `components/ca-certs/version`) and the pkg go in, the port's `tests/on-target/run.sh` runs, and the port's `tests/standalone-smoke.sh` runs against the
     native standalone archive.
-  - `modern-smoke` (`macos-26`, PRs too; fork PRs skip it, as they skip on-target): installs clang22-cross by install@v1 `products:`, and runs the port's
+  - `modern-smoke` (`macos-26`, `timeout-minutes: 15`, PRs too; fork PRs skip it, as they skip on-target): installs clang22-cross and ca-certs (its CI pin; the cross pkg requires it) by install@v1 `products:`, and runs the port's
     `tests/standalone-smoke.sh` against the cross standalone archive, then installs the cross pkg. `go` must run natively on
     arm64, and `tests/cross-smoke.sh` must pass.
   - `publish` needs `build`, `scan`, `on-target` and `modern-smoke`.
@@ -64,7 +66,7 @@ GitHub Releases. Ships as `golang-<gover>-native-mavericks.<rev>.pkg` and
     line gets noticed the ordinary way: a consumer's routine Renovate bump needing the next Go minor
     fails its build.
   - The gates are what keep a line safe to ship, not fuzzy patch application: the hook patches and
-    golang-port's overlay are the keychain-union trust model in `src/crypto/x509`, exactly where Go churns between
+    golang-port's overlay are ca-certs' compiled trust in `src/crypto/x509` and `src/crypto/tls`, exactly where Go churns between
     minors. A fuzzy apply (`patch -p0 -F 3`) can succeed and be wrong — that is what `tests/trust/`,
     `tests/port-md-test.sh` and the compat guard are for. **Never relax those to make a build green.**
     `PORT.md` is the authority for why each carried patch exists; a spec disagreeing with it loses.
@@ -103,23 +105,24 @@ GitHub Releases. Ships as `golang-<gover>-native-mavericks.<rev>.pkg` and
   (Go 1.26's linker stamps an internal link's `LC_BUILD_VERSION` 12.0), declared as `sdk-pin`/`floor`
   deviations in `INGREDIENTS.md`. The native toolchain's own floor is unchanged: every darwin/amd64
   link still goes through the min-10.9 CC wrapper, so native output stays 10.9.
-- **The trust model:** crypto/x509's system roots on darwin are the keychain union — all three trust
-  domains read with Go 1.17's precedence- and policy-aware code, ∪ every existing CA bundle, minus
-  distrust — served by darwin's `loadSystemRoots`, which Go 1.26 keeps in `root_darwin.go` (patch 0013;
-  hook patches here, `PORT.md` the authority for each one, enforced by `tests/port-md-test.sh`; the overlay is
-  golang-port's, its `PORT.md` the authority for each overlay file).
-  `SSL_CERT_FILE`/`SSL_CERT_DIR` shape the union's bundle files rather than replacing it. `GODEBUG=x509usefallbackroots=0`
-  selects Apple's verifier, which works on 10.9: its crash was Go passing a NULL-callback CFArray of
-  policies. Reading the USER domain doesn't prompt in any context tested (a locked login keychain is
-  untested; the prompt guards writes). Acceptance: `tests/trust/acceptance-onbox.sh` + the
-  semi-manual steps in `smoke-trust.sh`.
+- **The trust model:** Go programs on darwin trust ca-certs' compiled trust (golang-port 2.0.0): the anchors in
+  `/usr/local/mavergreen/ca-certs/var/trust` are the system roots, its `deny` list vetoes any chain holding a denied
+  certificate (crypto/tls also checks a certificate x509 cannot parse, and a pinned connection), and a broken store
+  trusts nothing. With no `var/trust` (ca-certs missing), Go uses Apple's verifier (on 10.9 through 0013) and says so
+  on stderr once. `SSL_CERT_FILE`/`SSL_CERT_DIR` are not honoured on darwin, and `GODEBUG=x509usefallbackroots`,
+  `x509sslcertoverrideplatform` and `SetFallbackRoots` do not displace the store. Both pkgs require ca-certs, so
+  install ca-certs first, alongside clang22. The hook patches are here (`PORT.md` the authority for each one,
+  enforced by `tests/port-md-test.sh`); the overlay and the invariants are golang-port's (its `PORT.md`).
+  Removing a root is Never Trust in Keychain Access; ca-certs recompiles within about a second, and a Go program started after that sees it (a running one keeps the trust it read at its first verification).
+  Acceptance: golang-port's on-target suite (check 2), `tests/trust/acceptance-onbox.sh` + the semi-manual steps in
+  `smoke-trust.sh`.
 - **Sparkle updater + EdDSA keys** (private key = `SPARKLE_PRIVATE_KEY` secret). [[mavericks-go126-sparkle-updater]]
 - **Renovate's Go patch auto-release trusts go.dev's feed-verified sha256** (golang-port's
   `build/fetch-go.sh` and `build/go-src-sha256.sh`), not a pinned checksum, and requires no PAT/App token — deliberately,
   so don't add one.
 - **clang22 compiles and links everything, on every host** (`/usr/local/mavergreen/clang22`, pinned in
   `components/clang22/version`); no Apple `/usr/bin/clang` or Command Line Tools anywhere, and both pkgs
-  require clang22 (`go126-cross` requires clang22-cross). Reuse `../mavergreen-shipyard`; don't duplicate.
+  require clang22 (and ca-certs; `go126-cross` requires clang22-cross). Reuse `../mavergreen-shipyard`; don't duplicate.
 
 ## Design docs
 
