@@ -8,7 +8,7 @@
 # - tests/line-literals-test.sh (this file): once tracked, its own allowlist regexes below
 #   necessarily spell out old-line tokens (e.g. golang-126, 1.26) to match against -- excluding
 #   its own source is the guard declining to flag itself, not silencing a class of hits elsewhere.
-# - INGREDIENTS.md:28,30,34 (1.27): the "Why the bootstrap Go is capped" section tells this repo's own
+# - INGREDIENTS.md:29,31,35 (1.27): the "Why the bootstrap Go is capped" section tells this repo's own
 #   real incident (a mergeable Renovate PR that would have built 1.26 with a 1.27 compiler) -- the
 #   numbers are the story, not this repo's identity, so they are not rewritten.
 # - .github/renovate.json and INGREDIENTS.md, 1.27: the cap, just below the next Go minor.
@@ -35,7 +35,7 @@ hits="$(git ls-files -z \
   | grep -vE '^tests/port-md-test\.sh:[0-9]+:go127$' \
   | grep -vE '^(\.github/renovate\.json|INGREDIENTS\.md):[0-9]+:1\.27$' \
   | grep -vE ':[0-9]+:1\.24$' \
-  | grep -vE '^INGREDIENTS\.md:(28|30|34):1\.27$' \
+  | grep -vE '^INGREDIENTS\.md:(29|31|35):1\.27$' \
   || true)"
 [ -z "$hits" ] || { printf 'FAIL: these name a Go line other than %s -- derive them from UPSTREAM_VERSION, or allowlist them here with the reason:\n%s\n' "$U" "$hits"; exit 1; }
 echo "PASS: line-literals"
